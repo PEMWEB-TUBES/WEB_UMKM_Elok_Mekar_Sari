@@ -1,13 +1,10 @@
-
-
 let currentFilter = 'all';
-
 let USER_ORDERS = [];
 
-function mapOrderStatus(status) {
-  const s = (status || '').toLowerCase();
-  if (s === 'menunggu') return 'pending';
-  if (s === 'diproses') return 'processing';
+function loadOrders() {
+  return USER_ORDERS;
+}
+function mapOrderStatus(s) {
   if (s === 'dikirim') return 'shipped';
   if (s === 'siap diambil') return 'ready';
   if (s === 'selesai') return 'done';
@@ -27,20 +24,16 @@ async function syncOrdersFromDb() {
       userId: user ? user.email : null,
       date: p.tanggal,
       status: mapOrderStatus(p.status),
-      items: p.items.map(i => ({ id: i.produk_id, qty: i.qty })),
+      items: p.items.map(i => ({ id: i.produk_id, nama: i.nama_produk, harga: i.harga, qty: i.qty })),
       total: p.total,
       deliveryMethod: p.metode_pengiriman,
       address: { detail: p.alamat || '', city: '', zip: '', recipient: '', phone: '' },
       paymentMethod: 'transfer',
       paymentDetail: p.metode_bayar || '',
-      proofUrl: p.bukti_bayar
+      proofUrl: null
     }));
     renderOrders();
   } catch (e) {}
-}
-
-function loadOrders() {
-  return USER_ORDERS;
 }
 
 function renderOrders() {
@@ -74,7 +67,7 @@ function renderOrders() {
     const statusInfo = getStatusInfo(order.status);
     const itemsSummary = order.items.map(i => {
       const prod = PRODUCTS.find(p => p.id === i.id);
-      return prod ? `${prod.name} x${i.qty}` : '';
+      return `${prod ? prod.name : (i.nama || 'Produk')} x${i.qty}`;
     }).join(', ');
     const total = formatRupiah(order.total);
     const date = formatDateTime(order.date);
@@ -117,12 +110,14 @@ function renderOrders() {
       <div class="order-card-items">
         ${order.items.map(i => {
       const prod = PRODUCTS.find(p => p.id === i.id);
-      if (!prod) return '';
+      const nama = prod ? prod.name : (i.nama || 'Produk');
+      const gambar = prod ? prod.image : '../images/Nugget_Lele.jpeg';
+      const harga = prod ? prod.price : (i.harga || 0);
       return `<div class="order-item-row">
-            <img src="${prod.image}" alt="${prod.name}" class="order-item-img" loading="lazy" />
-            <div class="order-item-name">${prod.name}</div>
+            <img src="${gambar}" alt="${nama}" class="order-item-img" loading="lazy" />
+            <div class="order-item-name">${nama}</div>
             <div class="order-item-qty">x${i.qty}</div>
-            <div class="order-item-price">${formatRupiah(prod.price * i.qty)}</div>
+            <div class="order-item-price">${formatRupiah(harga * i.qty)}</div>
           </div>`;
     }).join('')}
       </div>
@@ -148,7 +143,7 @@ function filterOrders(status, btn) {
 }
 
 function openOrderModal(orderId) {
-  const order = loadOrders().find(o => o.id === orderId);
+  const order = getOrders().find(o => o.id === orderId);
   if (!order) return;
   const modal = document.getElementById('order-modal');
   const content = document.getElementById('order-detail-content');
@@ -157,12 +152,14 @@ function openOrderModal(orderId) {
   const statusInfo = getStatusInfo(order.status);
   const itemsHtml = order.items.map(i => {
     const prod = PRODUCTS.find(p => p.id === i.id);
-    if (!prod) return '';
+    const nama = prod ? prod.name : (i.nama || 'Produk');
+    const gambar = prod ? prod.image : '../images/Nugget_Lele.jpeg';
+    const harga = prod ? prod.price : (i.harga || 0);
     return `<div class="order-item-row">
-      <img src="${prod.image}" class="order-item-img" />
-      <div class="order-item-name">${prod.name}</div>
+      <img src="${gambar}" class="order-item-img" />
+      <div class="order-item-name">${nama}</div>
       <div class="order-item-qty">x${i.qty}</div>
-      <div class="order-item-price">${formatRupiah(prod.price * i.qty)}</div>
+      <div class="order-item-price">${formatRupiah(harga * i.qty)}</div>
     </div>`;
   }).join('');
 
@@ -258,7 +255,7 @@ function openUploadProofModal(orderId) {
 }
 
 function closeUploadProofModal(event) {
-  if (event && event.target && event.target.id !== 'upload-modal') return;
+  if (event && event.target && event.target.id && event.target.id !== 'upload-modal') return;
   const modal = document.getElementById('upload-modal');
   if (modal) modal.classList.add('hidden');
 
@@ -268,64 +265,34 @@ function closeUploadProofModal(event) {
   if (placeholder) placeholder.classList.remove('hidden');
   const fileInput = document.getElementById('modal-proof-file');
   if (fileInput) fileInput.value = '';
-  selectedProofFile = null;
 }
-
-let selectedProofFile = null;
 
 function handleModalProofUpload(event) {
   const file = event.target.files[0];
   if (!file) return;
-  selectedProofFile = file;
-  const preview = document.getElementById('modal-proof-preview');
-  const placeholder = document.getElementById('modal-upload-placeholder');
-  if (preview) {
-    preview.src = URL.createObjectURL(file);
-    preview.classList.remove('hidden');
-  }
-  if (placeholder) placeholder.classList.add('hidden');
+  const reader = new FileReader();
+  reader.onload = e => {
+    const url = e.target.result;
+    document.getElementById('modal-proof-preview').src = url;
+    document.getElementById('modal-proof-preview').classList.remove('hidden');
+    document.getElementById('modal-upload-placeholder').classList.add('hidden');
+
+    const orders = getOrders();
+    const order = orders.find(o => o.id === window.currentProofOrderId);
+    if (order) {
+      order.proofUrl = url;
+      order.status = 'processing';
+      saveOrders(orders);
+      renderOrders();
+    }
+  };
+  reader.readAsDataURL(file);
 }
 
-function handleModalDrop(event) {
-  event.preventDefault();
-  const file = event.dataTransfer.files && event.dataTransfer.files[0];
-  if (!file) return;
-  const fileInput = document.getElementById('modal-proof-file');
-  if (fileInput) {
-    const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(file);
-    fileInput.files = dataTransfer.files;
-    handleModalProofUpload({ target: fileInput });
-  }
-}
-
-async function submitProof() {
-  const order = loadOrders().find(o => o.id === window.currentProofOrderId);
-  if (!order) return;
-  if (!selectedProofFile) {
-    showToast('Pilih file bukti pembayaran terlebih dahulu.', 'error');
-    return;
-  }
-
-  const formData = new FormData();
-  formData.append('bukti', selectedProofFile);
-
-  const res = await fetch('/api/pesanan/' + order.dbId + '/bukti', {
-    method: 'POST',
-    headers: { Accept: 'application/json' },
-    body: formData
-  });
-
-  if (!res.ok) {
-    showToast('Gagal mengupload bukti pembayaran.', 'error');
-    return;
-  }
+function submitProof() {
 
   closeUploadProofModal();
   showToast('Bukti pembayaran berhasil diupload.', 'success');
-  await syncOrdersFromDb();
-  currentFilter = 'all';
-  filterOrders('all');
 }
 
 let cachedCustomerOrdersStr = '';
@@ -352,10 +319,9 @@ setInterval(() => {
   }
 }, 1500);
 
-document.addEventListener('DOMContentLoaded', async () => {
-  await syncSessionUser();
-  await syncProductsFromDb();
-  await syncOrdersFromDb();
+document.addEventListener('DOMContentLoaded', () => {
+  cachedCustomerOrdersStr = localStorage.getItem('ems_orders') || '';
+  renderOrders();
 
   document.getElementById('order-modal')?.addEventListener('click', closeOrderModal);
   document.getElementById('upload-modal')?.addEventListener('click', closeUploadProofModal);

@@ -24,6 +24,7 @@ class PesananController extends Controller
             'tanggal' => $p->created_at->toISOString(),
             'bukti_bayar' => $p->bukti_bayar ? '/storage/' . $p->bukti_bayar : null,
             'items' => $p->items->map(fn ($i) => [
+                'produk_id' => $i->produk_id,
                 'nama_produk' => $i->nama_produk,
                 'harga' => $i->harga,
                 'qty' => $i->qty,
